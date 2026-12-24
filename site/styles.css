@@ -32,3 +32,14 @@ body.dark{--bg:#17181b;--paper:#202126;--paper-2:#292a30;--ink:#eeeef2;--muted:#
 body.dark .response-mode-control{background:#292a30;border-color:#393a42;color:#a6a5ae}
 body.dark .response-mode-control span{color:#dddde4}
 body.dark .response-mode-control select{color:#c5bcff}
+
+/* Gemini 4 model and reasoning controls */
+.thinking-control{display:inline-flex;align-items:center;gap:7px;min-height:27px;padding:4px 8px;border:1px solid var(--line);border-radius:9px;background:var(--paper-2);color:var(--muted);font-size:10px}
+.thinking-control span{font-weight:650;color:var(--ink)}
+.thinking-control select,.settings-select{max-width:115px;border:0;outline:0;background:transparent;color:var(--accent);font-size:10px;font-weight:700}
+.settings-select{padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink);min-width:116px}
+@media(max-width:560px){.thinking-control{min-height:26px;padding:3px 6px;gap:5px;font-size:9px}.thinking-control select{font-size:9px;max-width:88px}.composer-meta{gap:6px;flex-wrap:wrap}.response-mode-hint{display:none}}
+body.dark .thinking-control{background:#292a30;border-color:#393a42;color:#a6a5ae}
+body.dark .thinking-control span{color:#dddde4}
+body.dark .thinking-control select{color:#c5bcff}
+body.dark .settings-select{background:#202126;border-color:#393a42;color:#e6e6ec}

@@ -77,7 +77,6 @@
             <option value="gemini-4-carbon">Gemini 4 Carbon · Paid tier</option>
             <option value="gemini-3.8-flash">Gemini 3.8 Flash</option>
             <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash-Lite</option>
-            <option value="gemini-4-argon">Gemini 4 Argon · Legacy</option>
           </select><span class="chevron">⌄</span></label>
           <button class="update-action" id="updateButton" type="button" aria-label="Check for updates" title="Check for updates"><svg><use href="#i-refresh"/></svg><span>Check updates</span></button>
           <button class="icon-btn" id="themeToggle" aria-label="Toggle theme"><svg><use href="#i-moon"/></svg></button>
@@ -112,6 +111,7 @@
                 <option value="quick">Quick</option>
                 <option value="normal" selected>Normal</option>
                 <option value="research">Research + Search</option>
+                <option value="deep-research">Deep Research Agent · Preview</option>
               </select>
             </label>
             <label class="thinking-control" for="thinkingLevelSelect">
@@ -160,7 +160,7 @@
         <div class="key-field"><input id="apiKeyInput" type="password" autocomplete="off" placeholder="Paste a new Gemini API key"><button id="toggleKeyVisibility" type="button">Show</button></div>
         <label class="remember-row"><input type="checkbox" id="rememberKey"><span>Remember key on this device <small>Not recommended on shared devices.</small></span></label>
         <div class="settings-actions"><button class="primary-btn" id="saveKey">Save key</button><button class="secondary-btn" id="testKey">Test connection</button><button class="text-btn danger-text" id="forgetKey">Forget</button></div>
-        <p class="security-note">Never publish an API key in GitHub files. Anyone who can access this client-side app may be able to inspect its requests. For a public app, use Firebase AI Logic with App Check or a protected backend. Nano Banana 3 may require a billing-enabled project.</p>
+        <p class="security-note">Never publish an API key in GitHub files. Anyone who can access this client-side app may be able to inspect its requests. For a public app, use Firebase AI Logic with App Check or a protected backend. Deep Research is Preview and may incur usage charges. Nano Banana 3 may require a billing-enabled project.</p>
       </div>
       <div class="settings-section compact-section">
         <div><h3>Response voice</h3><p>Read AI responses aloud using your browser's speech engine.</p></div>
@@ -175,6 +175,10 @@
         </select>
       </div>
       <div class="settings-section compact-section">
+        <div><h3>Thinking summaries</h3><p>Show Google's optional brief reasoning summary when the model returns one. This is not a transcript of internal thoughts.</p></div>
+        <label class="switch-row"><span>Show summary</span><input type="checkbox" id="thinkingSummaryToggle"><i></i></label>
+      </div>
+      <div class="settings-section compact-section">
         <div><h3>Gemini speech voice</h3><p>Use Google's neural voice for the message Listen button; the ordinary browser voice remains available too.</p></div>
         <select class="settings-select" id="ttsVoiceSelect" aria-label="Gemini speech voice">
           <option value="Kore">Kore · Firm</option>
@@ -186,7 +190,7 @@
         </select>
       </div>
       <div class="settings-section compact-section">
-        <div><h3>Privacy & local data</h3><p>Chats are saved in this browser. Requests are sent to Google Gemini API. Astra uses stateless requests, not server-side chat IDs.</p></div>
+        <div><h3>Privacy & local data</h3><p>Chats are saved in this browser. Standard requests are stateless. Deep Research uses a background Interaction so Astra can poll its result; Google stores that research task while it runs.</p></div>
         <button class="secondary-btn" id="deleteLocalData">Delete local chat history</button>
       </div>
       <div class="modal-bottom"><span>ASTRA AI · PERSONAL EDITION</span><a href="https://ai.google.dev/gemini-api/docs" target="_blank" rel="noopener">Gemini API docs ↗</a></div>

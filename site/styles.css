@@ -43,3 +43,9 @@ body.dark .thinking-control{background:#292a30;border-color:#393a42;color:#a6a5a
 body.dark .thinking-control span{color:#dddde4}
 body.dark .thinking-control select{color:#c5bcff}
 body.dark .settings-select{background:#202126;border-color:#393a42;color:#e6e6ec}
+
+.thought-summary{margin-top:12px;border:1px solid var(--line);border-radius:10px;padding:8px 11px;color:var(--muted);font-size:10px}
+.thought-summary summary{cursor:pointer;font-weight:650;color:var(--accent)}
+.thought-summary div{padding-top:8px;white-space:pre-wrap;line-height:1.65;color:var(--muted)}
+.typing-status{font-size:10px;color:var(--muted);margin-top:5px;line-height:1.55}
+body.dark .thought-summary{border-color:#393a42}

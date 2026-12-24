@@ -49,3 +49,6 @@ body.dark .settings-select{background:#202126;border-color:#393a42;color:#e6e6ec
 .thought-summary div{padding-top:8px;white-space:pre-wrap;line-height:1.65;color:var(--muted)}
 .typing-status{font-size:10px;color:var(--muted);margin-top:5px;line-height:1.55}
 body.dark .thought-summary{border-color:#393a42}
+
+.image-settings-group{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+@media(max-width:560px){.image-settings-group{width:100%}.image-settings-group .settings-select{flex:1;min-width:120px;max-width:100%}}

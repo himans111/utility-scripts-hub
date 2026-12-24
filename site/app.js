@@ -373,7 +373,7 @@
       quick: 'Response style: QUICK. Give a concise, direct answer first. Prefer a short paragraph or a few bullets. Avoid unnecessary background, but do not omit essential warnings or caveats.',
       normal: 'Response style: NORMAL. Give a balanced answer with enough explanation, useful examples and clear structure. Avoid unnecessary length.',
       research: 'Response style: RESEARCH + SEARCH. Use the enabled Google Search grounding tool to research current information, compare reliable sources, distinguish verified facts from uncertainty, and cite source links in the answer. Explain important context in depth. This is web-grounded model research, not the separate managed Deep Research Agent. Do not pretend to have searched if no search results are available.',
-      'deep-research': 'You are preparing a deep research report. Investigate the user's question thoroughly, compare reliable sources, cite evidence, identify disagreement and uncertainty, and return a well-structured detailed report. Do not invent facts or sources.'
+      'deep-research': 'You are preparing a deep research report. Investigate the user question thoroughly, compare reliable sources, cite evidence, identify disagreement and uncertainty, and return a well-structured detailed report. Do not invent facts or sources.'
     }[responseMode] || 'Response style: NORMAL. Give a balanced, clearly structured answer.';
     const modeInstruction = isImage
       ? 'Create a polished, high-quality image from the latest user request. Return an image, not merely a description.'

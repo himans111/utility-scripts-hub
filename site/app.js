@@ -535,7 +535,9 @@
     const remember = $('#rememberKey').checked;
     const nativeSecureStore = typeof window.AurumAstra?.setSavedApiKey === 'function';
     setApiKey(key,remember);
-    toast(nativeSecureStore && remember ? 'API key saved securely on this device.' : 'API key saved for this session.');
+    toast(nativeSecureStore && remember
+      ? 'API key saved securely on this device.'
+      : remember ? 'API key saved in this browser.' : 'API key saved for this session.');
     closeSettings();
   }
   function clearAllChats() {

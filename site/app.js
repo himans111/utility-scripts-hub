@@ -627,7 +627,7 @@
         headers:{'Content-Type':'application/json','x-goog-api-key':key},
         body:JSON.stringify({
           contents:[{role:'user',parts:[{
-            text:String(text).replace(/\`\`\`[\\s\\S]*?\`\`\`/g,'Code block omitted.').slice(0,12000),
+            text:String(text).split('\\`\\`\\`').join('Code block omitted.').slice(0,12000),
             speechMetadata:{style:'Speak clearly and naturally. Use the language and pronunciation of the provided text.'}
           }]}],
           generationConfig:{
@@ -796,6 +796,12 @@
   async function checkForUpdates() {
     const button = $('#updateButton');
     if (!button) return;
+    // Android APK: also check GitHub Releases for a native APK update.
+    try {
+      if (typeof window.AstraAndroid?.checkForAppUpdate === 'function') {
+        window.AstraAndroid.checkForAppUpdate();
+      }
+    } catch (_) { /* Browser/PWA builds do not expose the Android bridge. */ }
     if (!('serviceWorker' in navigator) || !location.protocol.startsWith('http')) {
       toast('Updates are available when Astra is installed from its HTTPS website.');
       return;

@@ -49,7 +49,7 @@
     updateResponseModeUI();
   }
   function setThinkingLevel(level) {
-    state.settings.thinkingLevel = ['auto','low','medium','high','xhigh'].includes(level) ? level : 'auto';
+    state.settings.thinkingLevel = ['auto','minimal','low','medium','high','xhigh'].includes(level) ? level : 'auto';
     saveSettings();
     const select = $('#thinkingLevelSelect');
     if (select) select.value = state.settings.thinkingLevel;
@@ -67,6 +67,7 @@
     const allowed = supported[model] || ['low','medium','high'];
     if (allowed.includes(requested)) return requested;
     if (requested === 'xhigh') return 'high';
+    if (requested === 'minimal') return allowed.includes('minimal') ? 'minimal' : 'low';
     if (requested === 'low' && allowed.includes('minimal')) return 'low';
     return 'high';
   }

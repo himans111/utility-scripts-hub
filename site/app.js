@@ -52,11 +52,27 @@
     try { const safeCopy = state.chats.map(chat => ({ ...chat, messages: (chat.messages || []).map(message => ({ ...message, images: [] })) })); localStorage.setItem(STORAGE_KEY, JSON.stringify(safeCopy)); }
     catch { toast('Local storage is full. Delete some old chats.'); }
   }
-  function getApiKey() { return sessionStorage.getItem('astra_api_key') || localStorage.getItem('astra_saved_api_key') || ''; }
+  function getNativeSavedApiKey() {
+    try {
+      const bridge = window.AurumAstra;
+      return typeof bridge?.getSavedApiKey === 'function' ? (bridge.getSavedApiKey() || '') : '';
+    } catch (_) { return ''; }
+  }
+  function getApiKey() {
+    return sessionStorage.getItem('astra_api_key') || getNativeSavedApiKey() ||
+      localStorage.getItem('astra_saved_api_key') || '';
+  }
   function setApiKey(key, remember) {
     sessionStorage.removeItem('astra_api_key');
     localStorage.removeItem('astra_saved_api_key');
-    if (key) (remember ? localStorage : sessionStorage).setItem(remember ? 'astra_saved_api_key' : 'astra_api_key', key);
+    const bridge = window.AurumAstra;
+    if (typeof bridge?.setSavedApiKey === 'function') {
+      // Aurum encrypts remembered keys with the Android Keystore.
+      bridge.setSavedApiKey(remember && key ? key : '');
+      if (key && !remember) sessionStorage.setItem('astra_api_key', key);
+    } else if (key) {
+      (remember ? localStorage : sessionStorage).setItem(remember ? 'astra_saved_api_key' : 'astra_api_key', key);
+    }
     updateConnectionUI();
   }
   function id() { return Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4); }
@@ -186,7 +202,8 @@
   }
   function openSettings() {
     $('#settingsModal').classList.add('open'); $('#settingsModal').setAttribute('aria-hidden','false');
-    $('#apiKeyInput').value = getApiKey(); $('#rememberKey').checked = Boolean(localStorage.getItem('astra_saved_api_key'));
+    $('#apiKeyInput').value = getApiKey();
+    $('#rememberKey').checked = Boolean(localStorage.getItem('astra_saved_api_key')) || Boolean(getNativeSavedApiKey());
     $('#speakToggle').checked = Boolean(state.settings.speak); updateConnectionUI();
   }
   function closeSettings() { $('#settingsModal').classList.remove('open'); $('#settingsModal').setAttribute('aria-hidden','true'); }
@@ -515,7 +532,11 @@
   }
   function saveKey() {
     const key=$('#apiKeyInput').value.trim(); if (!key) { toast('Paste a Gemini API key first.'); return; }
-    setApiKey(key,$('#rememberKey').checked); toast('API key saved in this browser.'); closeSettings();
+    const remember = $('#rememberKey').checked;
+    const nativeSecureStore = typeof window.AurumAstra?.setSavedApiKey === 'function';
+    setApiKey(key,remember);
+    toast(nativeSecureStore && remember ? 'API key saved securely on this device.' : 'API key saved for this session.');
+    closeSettings();
   }
   function clearAllChats() {
     if (!state.chats.length) { toast('There are no saved chats.'); return; }
@@ -591,8 +612,6 @@
     }
     button.disabled = true;
     setUpdateButton(false, 'Checking…');
-    // In the Android wrapper, this also checks GitHub Releases for a new APK.
-    try { window.AstraAndroid?.checkForAppUpdate?.(); } catch (_) { /* Browser/PWA only. */ }
     try {
       updateRegistration = updateRegistration || await navigator.serviceWorker.getRegistration('./') || await navigator.serviceWorker.register('./sw.js');
       if (updateRegistration.waiting && navigator.serviceWorker.controller) {
@@ -653,6 +672,14 @@
     applyTheme(); bindEvents();
     if (state.chats.length) { state.currentId=state.chats[0].id; const chat=currentChat(); if(chat?.model) $('#modelSelect').value=chat.model; }
     renderAll(); renderAttachments(); updateConnectionUI(); updateResponseModeUI();
+    try {
+      const initialPrompt = String(window.AurumAstra?.takeInitialPrompt?.() || '').trim().slice(0, 1800);
+      if (initialPrompt) {
+        $('#promptInput').value = initialPrompt;
+        autoResizeInput();
+        $('#promptInput').focus();
+      }
+    } catch (_) { /* The website also runs without the Aurum Android bridge. */ }
     setupUpdates();
   }
   init();

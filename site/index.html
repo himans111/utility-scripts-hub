@@ -169,11 +169,22 @@
       </div>
       <div class="settings-section compact-section">
         <div><h3>Image quality</h3><p>Nano Banana 3 image generation. Higher resolutions use more quota and require billing.</p></div>
-        <select class="settings-select" id="imageSizeSelect" aria-label="Image generation resolution">
-          <option value="1K">1K · Standard</option>
-          <option value="2K">2K · High</option>
-          <option value="4K">4K · Ultra</option>
-        </select>
+        <div class="image-settings-group">
+          <select class="settings-select" id="imageSizeSelect" aria-label="Image generation resolution">
+            <option value="1K">1K · Standard</option>
+            <option value="2K">2K · High</option>
+            <option value="4K">4K · Ultra</option>
+            <option value="8K">8K · Maximum</option>
+          </select>
+          <select class="settings-select" id="imageAspectRatioSelect" aria-label="Image aspect ratio">
+            <option value="16:9">16:9 · Landscape</option>
+            <option value="9:16">9:16 · Portrait</option>
+            <option value="1:1">1:1 · Square</option>
+            <option value="4:5">4:5 · Social portrait</option>
+            <option value="3:2">3:2 · Photo</option>
+            <option value="21:9">21:9 · Cinematic</option>
+          </select>
+        </div>
       </div>
       <div class="settings-section compact-section">
         <div><h3>Thinking summaries</h3><p>Show Google's optional brief reasoning summary when the model returns one. This is not a transcript of internal thoughts.</p></div>
@@ -181,14 +192,44 @@
       </div>
       <div class="settings-section compact-section">
         <div><h3>Gemini speech voice</h3><p>Use Google's neural voice for the message Listen button; the ordinary browser voice remains available too.</p></div>
-        <select class="settings-select" id="ttsVoiceSelect" aria-label="Gemini speech voice">
-          <option value="Kore">Kore · Firm</option>
-          <option value="Aoede">Aoede · Breezy</option>
-          <option value="Zephyr">Zephyr · Bright</option>
-          <option value="Puck">Puck · Upbeat</option>
-          <option value="Charon">Charon · Informative</option>
-          <option value="Leda">Leda · Youthful</option>
-        </select>
+        <div class="image-settings-group">
+          <select class="settings-select" id="ttsModelSelect" aria-label="Gemini TTS model">
+            <option value="gemini-3.8-flash-lite-tts">Flash-Lite · Efficient</option>
+            <option value="gemini-3.8-flash-tts">Flash · Expressive</option>
+          </select>
+          <select class="settings-select" id="ttsVoiceSelect" aria-label="Gemini speech voice">
+            <option value="Zephyr">Zephyr · Bright</option>
+            <option value="Puck">Puck · Upbeat</option>
+            <option value="Charon">Charon · Informative</option>
+            <option value="Kore">Kore · Firm</option>
+            <option value="Fenrir">Fenrir · Excitable</option>
+            <option value="Leda">Leda · Youthful</option>
+            <option value="Orus">Orus · Firm</option>
+            <option value="Aoede">Aoede · Breezy</option>
+            <option value="Callirrhoe">Callirrhoe · Easy-going</option>
+            <option value="Autonoe">Autonoe · Bright</option>
+            <option value="Enceladus">Enceladus · Breathy</option>
+            <option value="Iapetus">Iapetus · Clear</option>
+            <option value="Umbriel">Umbriel · Easy-going</option>
+            <option value="Algieba">Algieba · Smooth</option>
+            <option value="Despina">Despina · Smooth</option>
+            <option value="Erinome">Erinome · Clear</option>
+            <option value="Algenib">Algenib · Gravelly</option>
+            <option value="Rasalgethi">Rasalgethi · Informative</option>
+            <option value="Laomedeia">Laomedeia · Upbeat</option>
+            <option value="Achernar">Achernar · Soft</option>
+            <option value="Alnilam">Alnilam · Firm</option>
+            <option value="Schedar">Schedar · Even</option>
+            <option value="Gacrux">Gacrux · Mature</option>
+            <option value="Pulcherrima">Pulcherrima · Forward</option>
+            <option value="Achird">Achird · Friendly</option>
+            <option value="Zubenelgenubi">Zubenelgenubi · Casual</option>
+            <option value="Vindemiatrix">Vindemiatrix · Gentle</option>
+            <option value="Sadachbia">Sadachbia · Lively</option>
+            <option value="Sadaltager">Sadaltager · Knowledgeable</option>
+            <option value="Sulafat">Sulafat · Warm</option>
+          </select>
+        </div>
       </div>
       <div class="settings-section compact-section">
         <div><h3>Privacy & local data</h3><p>Chats are saved in this browser. Standard requests are stateless. Deep Research uses a background Interaction so Astra can poll its result; Google stores that research task while it runs.</p></div>

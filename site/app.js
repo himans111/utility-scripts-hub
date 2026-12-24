@@ -31,13 +31,13 @@
     catch { return []; }
   }
   function loadSettings() {
-    try { return { theme: 'light', speak: false, responseMode: 'normal', thinkingLevel: 'auto', imageSize: '1K', ttsVoice: 'Kore', ...JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}') }; }
-    catch { return { theme: 'light', speak: false, responseMode: 'normal', thinkingLevel: 'auto', imageSize: '1K', ttsVoice: 'Kore' }; }
+    try { return { theme: 'light', speak: false, responseMode: 'normal', thinkingLevel: 'auto', thinkingSummaries: false, imageSize: '1K', ttsVoice: 'Kore', ...JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}') }; }
+    catch { return { theme: 'light', speak: false, responseMode: 'normal', thinkingLevel: 'auto', thinkingSummaries: false, imageSize: '1K', ttsVoice: 'Kore' }; }
   }
   function saveSettings() { localStorage.setItem(SETTINGS_KEY, JSON.stringify(state.settings)); }
   function updateResponseModeUI() {
     const mode = state.settings.responseMode || 'normal';
-    const labels = { quick:'Short answers · low reasoning', normal:'Balanced answers', research:'Google Search + deeper reasoning' };
+    const labels = { quick:'Short answers · low reasoning', normal:'Balanced answers', research:'Google Search + deeper reasoning', 'deep-research':'Background research agent · cited report' };
     const select = $('#responseModeSelect');
     if (select) select.value = mode;
     const hint = $('#responseModeHint');
@@ -61,7 +61,6 @@
       'gemini-helium': ['minimal','low','medium','high','xhigh'],
       'gemini-4-neon': ['low','medium','high','xhigh'],
       'gemini-4-carbon': ['low','medium','high'],
-      'gemini-4-argon': ['low','medium','high','xhigh'],
       'gemini-3.8-flash': ['low','medium','high'],
       'gemini-3.5-flash-lite': ['minimal','low','medium','high']
     };
@@ -79,6 +78,9 @@
     const selected = requested === 'auto' ? modeDefault : requested;
     const level = supportedThinkingLevel(model, selected);
     if (level) payload.generation_config = { ...(payload.generation_config || {}), thinking_level: level };
+    if (state.settings.thinkingSummaries) {
+      payload.generation_config = { ...(payload.generation_config || {}), thinking_summaries:'auto' };
+    }
     return payload;
   }
   function saveChats() {
@@ -203,6 +205,16 @@
     for (const img of (message.images || [])) {
       const image = document.createElement('img'); image.className = 'message-image'; image.src = img.dataUrl; image.alt = img.alt || 'Generated image'; content.appendChild(image);
     }
+    if (message.thoughtSummary?.length) {
+      const details = document.createElement('details');
+      details.className = 'thought-summary';
+      const summary = document.createElement('summary');
+      summary.textContent = 'Thinking summary';
+      const body = document.createElement('div');
+      body.textContent = message.thoughtSummary.join('\\n\\n');
+      details.append(summary, body);
+      content.appendChild(details);
+    }
     if (message.sources?.length) {
       const sources = document.createElement('div'); sources.className = 'source-list';
       message.sources.forEach((source, index) => {
@@ -240,6 +252,7 @@
     $('#apiKeyInput').value = getApiKey();
     $('#rememberKey').checked = Boolean(localStorage.getItem('astra_saved_api_key')) || Boolean(getNativeSavedApiKey());
     $('#speakToggle').checked = Boolean(state.settings.speak);
+    $('#thinkingSummaryToggle').checked = Boolean(state.settings.thinkingSummaries);
     $('#imageSizeSelect').value = state.settings.imageSize || '1K';
     $('#ttsVoiceSelect').value = state.settings.ttsVoice || 'Kore';
     updateConnectionUI();
@@ -303,15 +316,22 @@
     });
   }
   function autoResizeInput() { const input = $('#promptInput'); input.style.height = 'auto'; input.style.height = `${Math.min(input.scrollHeight,170)}px`; }
-  function newAssistantTyping() {
+  function newAssistantTyping(label = 'Thinking…') {
     const node = document.createElement('article'); node.className='message ai'; node.id='typingMessage';
-    node.innerHTML='<div class="message-avatar"><svg><use href="#i-spark"></use></svg></div><div class="message-content"><div class="typing-indicator"><span></span><span></span><span></span></div></div>';
+    node.innerHTML='<div class="message-avatar"><svg><use href="#i-spark"></use></svg></div><div class="message-content"><div class="typing-indicator"><span></span><span></span><span></span></div><div class="typing-status"></div></div>';
+    node.querySelector('.typing-status').textContent = label;
     $('#messages').appendChild(node); scrollToBottom(); return node;
   }
   function getResponseData(response) {
-    const result = { text:'', images:[], sources:[] };
+    const result = { text:'', images:[], sources:[], thoughtSummary:[] };
     const steps = Array.isArray(response?.steps) ? response.steps : [];
     for (const step of steps) {
+      if (step.type === 'thought' && Array.isArray(step.summary)) {
+        for (const block of step.summary) {
+          if (block.type === 'text' && block.text) result.thoughtSummary.push(block.text);
+        }
+        continue;
+      }
       if (step.type !== 'model_output') continue;
       for (const block of (step.content || [])) {
         if (block.type === 'text' && typeof block.text === 'string') {
@@ -453,7 +473,7 @@
     );
   }
 
-  async function callGemini(prompt, chat, attachments, isImage) {
+  async function callGemini(prompt, chat, attachments, isImage, onProgress) {
     const key = getApiKey();
     if (!key) {
       openSettings();
@@ -461,6 +481,9 @@
     }
 
     if (isImage) return generateImage(prompt, attachments, key);
+    if (state.settings.responseMode === 'deep-research') {
+      return callDeepResearch(prompt, chat, attachments, key, onProgress);
+    }
 
     const model = $('#modelSelect').value || 'gemini-4-hydrogen';
     const tools = [];
@@ -490,6 +513,71 @@
     result.usedFallback = usedFallback;
     return result;
   }
+  async function callDeepResearch(prompt, chat, attachments, key, onProgress) {
+    const input = makeInput(prompt, attachments, chat, false);
+    const controller = new AbortController();
+    const createResponse = await fetch(API_URL, {
+      method:'POST',
+      headers:{'Content-Type':'application/json','x-goog-api-key':key},
+      body:JSON.stringify({
+        agent:'deep-research-preview-04-2026',
+        input,
+        background:true
+      }),
+      signal:controller.signal
+    });
+    const createRaw = await createResponse.text();
+    let created;
+    try { created=JSON.parse(createRaw); } catch { created={message:createRaw}; }
+    if (!createResponse.ok) {
+      const detail = created.error?.message || created.message || `HTTP ${createResponse.status}`;
+      throw new Error(`Deep Research Agent could not start: ${detail}. This Preview agent may not be enabled for the API project; use Research + Search instead.`);
+    }
+    const interactionId = created.id;
+    if (!interactionId) throw new Error('Google started no research Interaction ID. Please try again.');
+    const started = Date.now();
+    const maxWait = 15 * 60 * 1000;
+    if (onProgress) onProgress('Deep Research started. Google is planning the research…');
+    while (Date.now() - started < maxWait) {
+      await wait(10000);
+      const pollController = new AbortController();
+      const timeoutId = setTimeout(() => pollController.abort(), 30000);
+      try {
+        const response = await fetch(`${API_URL}/${encodeURIComponent(interactionId)}`, {
+          method:'GET',
+          headers:{'x-goog-api-key':key},
+          signal:pollController.signal
+        });
+        const raw = await response.text();
+        let data;
+        try { data=JSON.parse(raw); } catch { data={message:raw}; }
+        if (!response.ok) {
+          const detail = data.error?.message || data.message || `HTTP ${response.status}`;
+          throw new Error(`Deep Research polling failed: ${detail}`);
+        }
+        if (data.status === 'completed') {
+          const result = getResponseData(data);
+          if (!result.text) throw new Error('Research finished but returned no report text.');
+          result.modelUsed = 'deep-research-preview-04-2026';
+          result.usedFallback = false;
+          return result;
+        }
+        if (data.status === 'failed' || data.status === 'cancelled') {
+          const detail = data.error?.message || data.error?.message || JSON.stringify(data.errors || []);
+          throw new Error(`Deep Research ${data.status}: ${detail || 'Google could not complete the task.'}`);
+        }
+        if (onProgress) {
+          const elapsed = Math.round((Date.now()-started)/60000);
+          const stepCount = Array.isArray(data.steps) ? data.steps.length : 0;
+          onProgress(`Deep Research is still working… ${elapsed} min elapsed · ${stepCount} research events received.`);
+        }
+      } finally {
+        clearTimeout(timeoutId);
+      }
+    }
+    throw new Error('Deep Research is taking longer than 15 minutes. The background task may still be running in Google; try again later or use Research + Search.');
+  }
+
   async function generateImage(prompt, attachments, key) {
     const modelNames = ['gemini-nano-banana-3', ...IMAGE_MODEL_FALLBACKS];
     const input = [
@@ -576,16 +664,20 @@
     input.value=''; autoResizeInput(); state.attachments=[]; renderAttachments();
     $('#welcomeScreen').style.display='none'; appendMessageToDOM(userMessage); renderChatList(); $('#currentTitle').textContent=chat.title;
     state.busy=true; $('#sendButton').disabled=true; $('#sendButton').innerHTML='<span class="spinner"></span>';
-    const typing = newAssistantTyping();
+    const deepMode = state.settings.responseMode === 'deep-research' && !isImage;
+    const typing = newAssistantTyping(deepMode ? 'Deep Research is preparing your report…' : 'Thinking…');
     try {
-      const result = await callGemini(prompt, chat, attachments, isImage);
+      const result = await callGemini(prompt, chat, attachments, isImage, message => {
+        const status = typing.querySelector('.typing-status');
+        if (status) status.textContent = message;
+      });
       typing.remove();
       if (result.usedFallback && result.modelUsed) {
         $('#modelSelect').value = result.modelUsed;
         chat.model = result.modelUsed;
         toast(`The selected model was busy. Astra switched to ${result.modelUsed} automatically.`);
       }
-      const assistantMessage = { role:'assistant', text:result.text, images:result.images, sources:result.sources, model:result.modelUsed || (isImage?'gemini-nano-banana-3':$('#modelSelect').value) };
+      const assistantMessage = { role:'assistant', text:result.text, images:result.images, sources:result.sources, thoughtSummary:result.thoughtSummary || [], model:result.modelUsed || (isImage?'gemini-nano-banana-3':$('#modelSelect').value) };
       chat.messages.push(assistantMessage); chat.updated=Date.now(); saveChats(); appendMessageToDOM(assistantMessage); renderChatList();
       if (state.settings.speak && result.text) speak(result.text);
     } catch (error) {
@@ -620,7 +712,7 @@
     const originalLabel = button?.textContent || 'Gemini voice';
     if (button) { button.disabled = true; button.textContent = 'Generating…'; }
     try {
-      const transcript = String(text).split('\\`\\`\\`').join('Code block omitted.').slice(0,12000);
+      const transcript = String(text).split(String.fromCharCode(96,96,96)).join('Code block omitted.').slice(0,12000);
       const response = await fetch(API_URL, {
         method:'POST',
         headers:{'Content-Type':'application/json','x-goog-api-key':key},
@@ -742,6 +834,7 @@
     $('#forgetKey').addEventListener('click',()=>{setApiKey('',false);$('#apiKeyInput').value='';$('#rememberKey').checked=false;toast('Key forgotten in this browser.');});
     $('#toggleKeyVisibility').addEventListener('click',()=>{const input=$('#apiKeyInput');const show=input.type==='password';input.type=show?'text':'password';$('#toggleKeyVisibility').textContent=show?'Hide':'Show';});
     $('#speakToggle').addEventListener('change',e=>{state.settings.speak=e.target.checked;saveSettings();});
+    $('#thinkingSummaryToggle').addEventListener('change',e=>{state.settings.thinkingSummaries=e.target.checked;saveSettings();});
     $('#thinkingLevelSelect').value = state.settings.thinkingLevel || 'auto';
     $('#thinkingLevelSelect').addEventListener('change',e=>setThinkingLevel(e.target.value));
     $('#imageSizeSelect').addEventListener('change',e=>{state.settings.imageSize=e.target.value;saveSettings();});

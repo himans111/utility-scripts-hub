@@ -3,7 +3,8 @@
   const $ = (selector) => document.querySelector(selector);
   const $$ = (selector) => [...document.querySelectorAll(selector)];
   const API_URL = 'https://generativelanguage.googleapis.com/v1beta/interactions';
-  const MAX_FILE_BYTES = 15 * 1024 * 1024;
+  const MAX_FILE_BYTES = 14 * 1024 * 1024;
+  const MAX_TOTAL_FILE_BYTES = 14 * 1024 * 1024;
   const MAX_CONTEXT_MESSAGES = 14;
   const STORAGE_KEY = 'astra_chats_v1';
   const SETTINGS_KEY = 'astra_settings_v1';
@@ -30,13 +31,13 @@
     catch { return []; }
   }
   function loadSettings() {
-    try { return { theme: 'light', speak: false, responseMode: 'normal', ...JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}') }; }
-    catch { return { theme: 'light', speak: false, responseMode: 'normal' }; }
+    try { return { theme: 'light', speak: false, responseMode: 'normal', thinkingLevel: 'auto', imageSize: '1K', ttsVoice: 'Kore', ...JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}') }; }
+    catch { return { theme: 'light', speak: false, responseMode: 'normal', thinkingLevel: 'auto', imageSize: '1K', ttsVoice: 'Kore' }; }
   }
   function saveSettings() { localStorage.setItem(SETTINGS_KEY, JSON.stringify(state.settings)); }
   function updateResponseModeUI() {
     const mode = state.settings.responseMode || 'normal';
-    const labels = { quick:'Short, direct answers', normal:'Balanced detail', research:'Detailed answers with web research' };
+    const labels = { quick:'Short answers · low reasoning', normal:'Balanced answers', research:'Google Search + deeper reasoning' };
     const select = $('#responseModeSelect');
     if (select) select.value = mode;
     const hint = $('#responseModeHint');
@@ -46,6 +47,39 @@
     state.settings.responseMode = ['quick','normal','research'].includes(mode) ? mode : 'normal';
     saveSettings();
     updateResponseModeUI();
+  }
+  function setThinkingLevel(level) {
+    state.settings.thinkingLevel = ['auto','low','medium','high','xhigh'].includes(level) ? level : 'auto';
+    saveSettings();
+    const select = $('#thinkingLevelSelect');
+    if (select) select.value = state.settings.thinkingLevel;
+  }
+  function supportedThinkingLevel(model, requested) {
+    if (!requested || requested === 'auto') return null;
+    const supported = {
+      'gemini-4-hydrogen': ['low','medium','high','xhigh'],
+      'gemini-helium': ['minimal','low','medium','high','xhigh'],
+      'gemini-4-neon': ['low','medium','high','xhigh'],
+      'gemini-4-carbon': ['low','medium','high'],
+      'gemini-4-argon': ['low','medium','high','xhigh'],
+      'gemini-3.8-flash': ['low','medium','high'],
+      'gemini-3.5-flash-lite': ['minimal','low','medium','high']
+    };
+    const allowed = supported[model] || ['low','medium','high'];
+    if (allowed.includes(requested)) return requested;
+    if (requested === 'xhigh') return 'high';
+    if (requested === 'low' && allowed.includes('minimal')) return 'low';
+    return 'high';
+  }
+  function applyThinkingConfig(payload, model) {
+    const requested = state.settings.thinkingLevel || 'auto';
+    const modeDefault = state.settings.responseMode === 'quick'
+      ? 'low'
+      : state.settings.responseMode === 'research' ? 'high' : 'medium';
+    const selected = requested === 'auto' ? modeDefault : requested;
+    const level = supportedThinkingLevel(model, selected);
+    if (level) payload.generation_config = { ...(payload.generation_config || {}), thinking_level: level };
+    return payload;
   }
   function saveChats() {
     state.chats = state.chats.slice(0, 35);
@@ -178,9 +212,10 @@
     }
     if (message.role !== 'user' && !message.pending && message.text) {
       const actions = document.createElement('div'); actions.className = 'message-actions';
-      actions.innerHTML = '<button type="button" data-action="copy"><svg><use href="#i-copy"></use></svg>Copy</button><button type="button" data-action="speak"><svg><use href="#i-volume"></use></svg>Listen</button>';
+      actions.innerHTML = '<button type="button" data-action="copy"><svg><use href="#i-copy"></use></svg>Copy</button><button type="button" data-action="speak"><svg><use href="#i-volume"></use></svg>Listen</button><button type="button" data-action="gemini-speak"><svg><use href="#i-volume"></use></svg>Gemini voice</button>';
       actions.querySelector('[data-action="copy"]').addEventListener('click', () => copyText(message.text));
       actions.querySelector('[data-action="speak"]').addEventListener('click', () => speak(message.text));
+      actions.querySelector('[data-action="gemini-speak"]').addEventListener('click', () => speakWithGemini(message.text, actions.querySelector('[data-action="gemini-speak"]')));
       content.appendChild(actions);
     }
     node.appendChild(content); wrap.appendChild(node);
@@ -204,7 +239,10 @@
     $('#settingsModal').classList.add('open'); $('#settingsModal').setAttribute('aria-hidden','false');
     $('#apiKeyInput').value = getApiKey();
     $('#rememberKey').checked = Boolean(localStorage.getItem('astra_saved_api_key')) || Boolean(getNativeSavedApiKey());
-    $('#speakToggle').checked = Boolean(state.settings.speak); updateConnectionUI();
+    $('#speakToggle').checked = Boolean(state.settings.speak);
+    $('#imageSizeSelect').value = state.settings.imageSize || '1K';
+    $('#ttsVoiceSelect').value = state.settings.ttsVoice || 'Kore';
+    updateConnectionUI();
   }
   function closeSettings() { $('#settingsModal').classList.remove('open'); $('#settingsModal').setAttribute('aria-hidden','true'); }
   function fileToBase64(file) {
@@ -217,19 +255,36 @@
   }
   async function handleFiles(files, inputSelector = '#fileInput') {
     for (const file of files) {
-      if (file.size > MAX_FILE_BYTES) { toast(`${file.name}: choose a file under 15 MB.`); continue; }
+      const attachedBytes = state.attachments.reduce((total, item) => total + (item.size || 0), 0);
+      if (file.size > MAX_FILE_BYTES || attachedBytes + file.size > MAX_TOTAL_FILE_BYTES) {
+        toast(`${file.name}: keep the total files in one message under 14 MB (the API encodes files as base64).`);
+        continue;
+      }
       const lower = file.name.toLowerCase();
+      const mimeByExtension = {
+        '.pdf':'application/pdf',
+        '.docx':'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        '.pptx':'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+        '.xlsx':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        '.odt':'application/vnd.oasis.opendocument.text',
+        '.ods':'application/vnd.oasis.opendocument.spreadsheet',
+        '.odp':'application/vnd.oasis.opendocument.presentation'
+      };
+      const extension = Object.keys(mimeByExtension).find(ext => lower.endsWith(ext));
       if (file.type.startsWith('image/')) {
         const data = await fileToBase64(file); const dataUrl = `data:${file.type};base64,${data}`;
-        state.attachments.push({ name:file.name, kind:'image', data, mime:file.type, preview:dataUrl });
-      } else if (file.type === 'application/pdf' || lower.endsWith('.pdf')) {
-        state.attachments.push({ name:file.name, kind:'document', data:await fileToBase64(file), mime:'application/pdf' });
+        state.attachments.push({ name:file.name, kind:'image', data, mime:file.type, preview:dataUrl, size:file.size });
+      } else if (file.type.startsWith('video/')) {
+        state.attachments.push({ name:file.name, kind:'video', data:await fileToBase64(file), mime:file.type, size:file.size });
+      } else if (file.type === 'application/pdf' || lower.endsWith('.pdf') || extension) {
+        const mime = mimeByExtension[extension] || 'application/pdf';
+        state.attachments.push({ name:file.name, kind:'document', data:await fileToBase64(file), mime, size:file.size });
       } else if (file.type.startsWith('audio/')) {
-        state.attachments.push({ name:file.name, kind:'audio', data:await fileToBase64(file), mime:file.type });
+        state.attachments.push({ name:file.name, kind:'audio', data:await fileToBase64(file), mime:file.type, size:file.size });
       } else if (file.type.startsWith('text/') || file.type === 'text/csv' || lower.endsWith('.csv') || lower.endsWith('.txt')) {
-        state.attachments.push({ name:file.name, kind:'text', text:await file.text(), mime:'text/plain' });
+        state.attachments.push({ name:file.name, kind:'text', text:await file.text(), mime:'text/plain', size:file.size });
       } else {
-        toast(`${file.name}: use PDF, image, audio, TXT or CSV.`);
+        toast(`${file.name}: use PDF, Office/OpenDocument, video, image, audio, TXT or CSV.`);
       }
     }
     renderAttachments();
@@ -242,7 +297,7 @@
     state.attachments.forEach((file, index) => {
       const chip = document.createElement('div'); chip.className = 'attachment-chip';
       if (file.preview) { const img = document.createElement('img'); img.src = file.preview; img.alt=''; chip.appendChild(img); }
-      else { const icon = document.createElement('span'); icon.textContent = file.kind === 'document' ? 'PDF' : file.kind === 'audio' ? '♪' : 'TXT'; chip.appendChild(icon); }
+      else { const icon = document.createElement('span'); icon.textContent = file.kind === 'document' ? 'DOC' : file.kind === 'audio' ? '♪' : file.kind === 'video' ? 'VID' : 'TXT'; chip.appendChild(icon); }
       const name = document.createElement('span'); name.textContent = file.name; chip.appendChild(name);
       const remove = document.createElement('button'); remove.type='button'; remove.innerHTML='<svg><use href="#i-close"></use></svg>'; remove.setAttribute('aria-label','Remove file'); remove.addEventListener('click', () => { state.attachments.splice(index,1); renderAttachments(); }); chip.appendChild(remove); strip.appendChild(chip);
     });
@@ -297,7 +352,7 @@
     const responseStyle = {
       quick: 'Response style: QUICK. Give a concise, direct answer first. Prefer a short paragraph or a few bullets. Avoid unnecessary background, but do not omit essential warnings or caveats.',
       normal: 'Response style: NORMAL. Give a balanced answer with enough explanation, useful examples and clear structure. Avoid unnecessary length.',
-      research: 'Response style: DEEP RESEARCH. For questions that benefit from current information, use Google Search to investigate the topic, compare reliable sources, distinguish verified facts from uncertainty, and cite source links in the answer. Explain the reasoning and important context in depth. Do not pretend to have searched if no search results are available.'
+      research: 'Response style: RESEARCH + SEARCH. Use the enabled Google Search grounding tool to research current information, compare reliable sources, distinguish verified facts from uncertainty, and cite source links in the answer. Explain important context in depth. This is web-grounded model research, not the separate managed Deep Research Agent. Do not pretend to have searched if no search results are available.'
     }[responseMode] || 'Response style: NORMAL. Give a balanced, clearly structured answer.';
     const modeInstruction = isImage
       ? 'Create a polished, high-quality image from the latest user request. Return an image, not merely a description.'
@@ -310,15 +365,18 @@
       if (file.kind === 'image') input.push({ type:'image', data:file.data, mime_type:file.mime });
       else if (file.kind === 'document') input.push({ type:'document', data:file.data, mime_type:file.mime });
       else if (file.kind === 'audio') input.push({ type:'audio', data:file.data, mime_type:file.mime });
+      else if (file.kind === 'video') input.push({ type:'video', data:file.data, mime_type:file.mime });
       else if (file.kind === 'text') input.push({ type:'text', text:`\n\nAttached text file: ${file.name}\n${file.text}` });
     }
     return input;
   }
   const MODEL_FALLBACKS = [
-    'gemini-3.6-flash',
-    'gemini-3.5-flash-lite',
-    'gemini-3.1-flash-lite'
+    'gemini-4-hydrogen',
+    'gemini-helium',
+    'gemini-3.8-flash',
+    'gemini-3.5-flash-lite'
   ];
+  const IMAGE_MODEL_FALLBACKS = ['gemini-nano-banana-2.1'];
 
   function wait(ms) {
     return new Promise(resolve => setTimeout(resolve, ms));
@@ -326,8 +384,11 @@
 
   async function requestWithModelFallback(payload, key, allowFallback = true) {
     const requestedModel = payload.model;
+    const fallbackList = requestedModel.startsWith('gemini-nano-banana')
+      ? IMAGE_MODEL_FALLBACKS
+      : MODEL_FALLBACKS;
     const models = allowFallback
-      ? [requestedModel, ...MODEL_FALLBACKS.filter(model => model !== requestedModel)]
+      ? [requestedModel, ...fallbackList.filter(model => model !== requestedModel)]
       : [requestedModel];
     const overloadedModels = [];
 
@@ -339,10 +400,15 @@
         let response;
 
         try {
+          const requestBody = { ...payload, model };
+          if (requestBody.applyThinking) {
+            delete requestBody.applyThinking;
+            applyThinkingConfig(requestBody, model);
+          }
           response = await fetch(API_URL, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-            body: JSON.stringify({ ...payload, model }),
+            body: JSON.stringify(requestBody),
             signal: controller.signal
           });
         } catch (error) {
@@ -394,21 +460,24 @@
       throw new Error('Add your Gemini API key in Settings to start chatting.');
     }
 
-    const model = isImage ? 'gemini-nano-banana-2.1' : ($('#modelSelect').value || 'gemini-3.8-flash');
+    if (isImage) return generateImage(prompt, attachments, key);
+
+    const model = $('#modelSelect').value || 'gemini-4-hydrogen';
     const tools = [];
     if ((state.web || state.settings.responseMode === 'research') && !isImage) tools.push({ type:'google_search' });
     if (state.code && !isImage) tools.push({ type:'code_execution' });
     if (state.maps && !isImage) tools.push({ type:'google_maps' });
-    if (state.web && !isImage && /https?:\/\//i.test(prompt)) tools.push({ type:'url_context' });
+    if (/https?:\/\//i.test(prompt) && !isImage) tools.push({ type:'url_context' });
 
     const payload = {
       model,
       input: makeInput(prompt, attachments, chat, isImage),
-      store: false
+      store: false,
+      applyThinking: true
     };
     if (tools.length) payload.tools = tools;
 
-    const { data, modelUsed, usedFallback } = await requestWithModelFallback(payload, key, !isImage);
+    const { data, modelUsed, usedFallback } = await requestWithModelFallback(payload, key, true);
     const result = getResponseData(data);
 
     if (!result.text && !result.images.length) {
@@ -420,6 +489,71 @@
     result.modelUsed = modelUsed;
     result.usedFallback = usedFallback;
     return result;
+  }
+  async function generateImage(prompt, attachments, key) {
+    const modelNames = ['gemini-nano-banana-3', ...IMAGE_MODEL_FALLBACKS];
+    const contents = [{ role:'user', parts:[
+      { text: prompt || 'Create an image based on the attached reference.' },
+      ...attachments.filter(file => file.kind === 'image' || file.kind === 'video').map(file => ({
+        inlineData: { mimeType:file.mime, data:file.data }
+      }))
+    ]}];
+    const imageSize = ['1K','2K','4K'].includes(state.settings.imageSize) ? state.settings.imageSize : '1K';
+    let lastError = 'No image model returned an image.';
+    for (const model of modelNames) {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 120000);
+      try {
+        const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+          method:'POST',
+          headers:{'Content-Type':'application/json','x-goog-api-key':key},
+          body:JSON.stringify({
+            contents,
+            generationConfig:{
+              responseModalities:['TEXT','IMAGE'],
+              imageConfig:{aspectRatio:'16:9',imageSize}
+            }
+          }),
+          signal:controller.signal
+        });
+        const raw = await response.text();
+        let data;
+        try { data = JSON.parse(raw); } catch { data = { message:raw }; }
+        if (!response.ok) {
+          const detail = data.error?.message || data.message || `HTTP ${response.status}`;
+          lastError = `Google image generation (${model}) returned HTTP ${response.status}: ${detail}`;
+          if ([404,429,500,502,503,504].includes(response.status) && model !== modelNames[modelNames.length - 1]) continue;
+          throw new Error(lastError);
+        }
+        const candidateParts = data.candidates?.[0]?.content?.parts || [];
+        const result = { text:'', images:[], sources:[], modelUsed:model, usedFallback:model !== modelNames[0] };
+        for (const part of candidateParts) {
+          if (part.text) result.text += (result.text ? '\\n' : '') + part.text;
+          const inline = part.inlineData || part.inline_data;
+          if (inline?.data && String(inline.mimeType || inline.mime_type || '').startsWith('image/')) {
+            result.images.push({
+              dataUrl:`data:${inline.mimeType || inline.mime_type};base64,${inline.data}`,
+              alt:'Image generated by Nano Banana'
+            });
+          }
+        }
+        if (!result.images.length) {
+          throw new Error(data.candidates?.[0]?.finishReason === 'NO_IMAGE'
+            ? 'Google did not generate an image for this request. Try a different prompt.'
+            : 'The image model returned no image. Check the billing status and model access for this API key.');
+        }
+        if (!result.text) result.text = 'Image generated successfully.';
+        return result;
+      } catch (error) {
+        if (error?.name === 'AbortError') throw new Error('Image generation timed out after 120 seconds. Please try again.');
+        if (error instanceof TypeError) throw new Error('Could not reach Google image generation. Check the internet connection.');
+        lastError = error.message || lastError;
+        if (model === modelNames[modelNames.length - 1]) throw new Error(lastError);
+      } finally {
+        clearTimeout(timeoutId);
+      }
+    }
+    throw new Error(lastError);
   }
   function updateChatTitle(chat, firstMessage) {
     if (chat.title === 'New conversation') {
@@ -453,7 +587,7 @@
         chat.model = result.modelUsed;
         toast(`The selected model was busy. Astra switched to ${result.modelUsed} automatically.`);
       }
-      const assistantMessage = { role:'assistant', text:result.text, images:result.images, sources:result.sources, model:result.modelUsed || (isImage?'gemini-nano-banana-2.1':$('#modelSelect').value) };
+      const assistantMessage = { role:'assistant', text:result.text, images:result.images, sources:result.sources, model:result.modelUsed || (isImage?'gemini-nano-banana-3':$('#modelSelect').value) };
       chat.messages.push(assistantMessage); chat.updated=Date.now(); saveChats(); appendMessageToDOM(assistantMessage); renderChatList();
       if (state.settings.speak && result.text) speak(result.text);
     } catch (error) {
@@ -481,6 +615,55 @@
     window.speechSynthesis.cancel(); const utterance = new SpeechSynthesisUtterance(text.replace(/```[\s\S]*?```/g,'Code block omitted.'));
     utterance.lang = /[\u0900-\u097F]/.test(text) ? 'hi-IN' : 'en-IN'; utterance.rate=1; window.speechSynthesis.speak(utterance);
   }
+  let activeGeminiAudio = null;
+  async function speakWithGemini(text, button) {
+    const key = getApiKey();
+    if (!key) { speak(text); toast('Add a Gemini API key to use Gemini voice.'); return; }
+    const originalLabel = button?.textContent || 'Gemini voice';
+    if (button) { button.disabled = true; button.textContent = 'Generating…'; }
+    try {
+      const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash-lite-tts:generateContent', {
+        method:'POST',
+        headers:{'Content-Type':'application/json','x-goog-api-key':key},
+        body:JSON.stringify({
+          contents:[{role:'user',parts:[{
+            text:String(text).replace(/\`\`\`[\\s\\S]*?\`\`\`/g,'Code block omitted.').slice(0,12000),
+            speechMetadata:{style:'Speak clearly and naturally. Use the language and pronunciation of the provided text.'}
+          }]}],
+          generationConfig:{
+            responseModalities:['AUDIO'],
+            speechConfig:{voiceConfig:{voice:state.settings.ttsVoice || 'Kore'}}
+          }
+        })
+      });
+      const raw = await response.text();
+      let data; try { data=JSON.parse(raw); } catch { data={message:raw}; }
+      if (!response.ok) throw new Error(data.error?.message || data.message || `HTTP ${response.status}`);
+      const parts = data.candidates?.[0]?.content?.parts || [];
+      const audioPart = parts.find(part => (part.inlineData || part.inline_data)?.data);
+      const inline = audioPart?.inlineData || audioPart?.inline_data;
+      if (!inline?.data) throw new Error('Gemini TTS returned no audio.');
+      const binary = atob(inline.data);
+      const bytes = new Uint8Array(binary.length);
+      for (let i=0;i<binary.length;i++) bytes[i]=binary.charCodeAt(i);
+      const blob = new Blob([bytes],{type:inline.mimeType || inline.mime_type || 'audio/wav'});
+      if (activeGeminiAudio) {
+        activeGeminiAudio.pause();
+        if (activeGeminiAudio.dataset.url) URL.revokeObjectURL(activeGeminiAudio.dataset.url);
+      }
+      const url = URL.createObjectURL(blob);
+      const audio = new Audio(url);
+      audio.dataset.url = url;
+      audio.addEventListener('ended',()=>URL.revokeObjectURL(url),{once:true});
+      activeGeminiAudio = audio;
+      await audio.play();
+    } catch (error) {
+      toast(`Gemini voice unavailable: ${error.message || 'TTS request failed'}. Using device voice instead.`);
+      speak(text);
+    } finally {
+      if (button) { button.disabled=false; button.textContent=originalLabel; }
+    }
+  }
   function toggleMic() {
     const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!Recognition) { toast('Voice typing works best in Chrome on Android.'); return; }
@@ -507,7 +690,8 @@
       const { data, modelUsed, usedFallback } = await requestWithModelFallback({
         model: requestedModel,
         input: 'Reply with exactly: Astra is connected.',
-        store: false
+        store: false,
+        applyThinking: true
       }, key, true);
 
       const result = getResponseData(data);
@@ -553,6 +737,10 @@
     $('#forgetKey').addEventListener('click',()=>{setApiKey('',false);$('#apiKeyInput').value='';$('#rememberKey').checked=false;toast('Key forgotten in this browser.');});
     $('#toggleKeyVisibility').addEventListener('click',()=>{const input=$('#apiKeyInput');const show=input.type==='password';input.type=show?'text':'password';$('#toggleKeyVisibility').textContent=show?'Hide':'Show';});
     $('#speakToggle').addEventListener('change',e=>{state.settings.speak=e.target.checked;saveSettings();});
+    $('#thinkingLevelSelect').value = state.settings.thinkingLevel || 'auto';
+    $('#thinkingLevelSelect').addEventListener('change',e=>setThinkingLevel(e.target.value));
+    $('#imageSizeSelect').addEventListener('change',e=>{state.settings.imageSize=e.target.value;saveSettings();});
+    $('#ttsVoiceSelect').addEventListener('change',e=>{state.settings.ttsVoice=e.target.value;saveSettings();});
     $('#deleteLocalData').addEventListener('click',clearAllChats); $('#clearHistory').addEventListener('click',clearAllChats);
     $('#themeToggle').addEventListener('click',()=>{state.settings.theme=state.settings.theme==='dark'?'light':'dark';applyTheme();saveSettings();});
     $('#webToggle').addEventListener('click',()=>toggleTool($('#webToggle'),'web'));
@@ -673,6 +861,7 @@
   function init() {
     applyTheme(); bindEvents();
     if (state.chats.length) { state.currentId=state.chats[0].id; const chat=currentChat(); if(chat?.model) $('#modelSelect').value=chat.model; }
+    else if (!state.settings.defaultModelSet) { $('#modelSelect').value='gemini-4-hydrogen'; state.settings.defaultModelSet=true; saveSettings(); }
     renderAll(); renderAttachments(); updateConnectionUI(); updateResponseModeUI();
     try {
       const initialPrompt = String(window.AurumAstra?.takeInitialPrompt?.() || '').trim().slice(0, 1800);

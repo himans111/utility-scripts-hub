@@ -31,8 +31,8 @@
     catch { return []; }
   }
   function loadSettings() {
-    try { return { theme: 'light', speak: false, responseMode: 'normal', thinkingLevel: 'auto', thinkingSummaries: false, imageSize: '1K', ttsVoice: 'Kore', ...JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}') }; }
-    catch { return { theme: 'light', speak: false, responseMode: 'normal', thinkingLevel: 'auto', thinkingSummaries: false, imageSize: '1K', ttsVoice: 'Kore' }; }
+    try { return { theme: 'light', speak: false, responseMode: 'normal', thinkingLevel: 'auto', thinkingSummaries: false, imageSize: '1K', imageAspectRatio: '16:9', ttsVoice: 'Kore', ttsModel: 'gemini-3.8-flash-lite-tts', ...JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}') }; }
+    catch { return { theme: 'light', speak: false, responseMode: 'normal', thinkingLevel: 'auto', thinkingSummaries: false, imageSize: '1K', imageAspectRatio: '16:9', ttsVoice: 'Kore', ttsModel: 'gemini-3.8-flash-lite-tts' }; }
   }
   function saveSettings() { localStorage.setItem(SETTINGS_KEY, JSON.stringify(state.settings)); }
   function updateResponseModeUI() {
@@ -254,6 +254,8 @@
     $('#speakToggle').checked = Boolean(state.settings.speak);
     $('#thinkingSummaryToggle').checked = Boolean(state.settings.thinkingSummaries);
     $('#imageSizeSelect').value = state.settings.imageSize || '1K';
+    $('#imageAspectRatioSelect').value = state.settings.imageAspectRatio || '16:9';
+    $('#ttsModelSelect').value = state.settings.ttsModel || 'gemini-3.8-flash-lite-tts';
     $('#ttsVoiceSelect').value = state.settings.ttsVoice || 'Kore';
     updateConnectionUI();
   }
@@ -587,11 +589,13 @@
         type:'image', mime_type:file.mime, data:file.data
       }))
     ];
-    const imageSize = ['1K','2K','4K'].includes(state.settings.imageSize) ? state.settings.imageSize : '1K';
+    const imageSize = ['1K','2K','4K','8K'].includes(state.settings.imageSize) ? state.settings.imageSize : '1K';
+    const aspectRatio = ['16:9','9:16','1:1','4:5','3:2','21:9'].includes(state.settings.imageAspectRatio)
+      ? state.settings.imageAspectRatio : '16:9';
     let lastError = 'No image model returned an image.';
     for (const model of modelNames) {
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 180000);
+      const timeoutId = setTimeout(() => controller.abort(), imageSize === '8K' ? 300000 : 180000);
       try {
         const response = await fetch(API_URL, {
           method:'POST',
@@ -606,8 +610,8 @@
             response_format:{
               type:'image',
               mime_type:'image/jpeg',
-              aspect_ratio:'16:9',
-              image_size:imageSize
+              aspect_ratio:aspectRatio,
+              image_size:(model === 'gemini-nano-banana-2.1' && imageSize === '8K') ? '4K' : imageSize
             }
           }),
           signal:controller.signal
@@ -632,7 +636,7 @@
         if (!result.text) result.text = 'Image generated successfully.';
         return result;
       } catch (error) {
-        if (error?.name === 'AbortError') throw new Error('Image generation timed out after 180 seconds. Please try again.');
+        if (error?.name === 'AbortError') throw new Error(`Image generation timed out after ${imageSize === '8K' ? '300' : '180'} seconds. Please try again.`);
         if (error instanceof TypeError) throw new Error('Could not reach Google image generation. Check the internet connection.');
         lastError = error.message || lastError;
         if (model === modelNames[modelNames.length - 1]) throw new Error(lastError);
@@ -718,7 +722,7 @@
         method:'POST',
         headers:{'Content-Type':'application/json','x-goog-api-key':key},
         body:JSON.stringify({
-          model:'gemini-3.8-flash-lite-tts',
+          model:state.settings.ttsModel === 'gemini-3.8-flash-tts' ? 'gemini-3.8-flash-tts' : 'gemini-3.8-flash-lite-tts',
           input:[{
             type:'user_input',
             content:[{
@@ -839,6 +843,8 @@
     $('#thinkingLevelSelect').value = state.settings.thinkingLevel || 'auto';
     $('#thinkingLevelSelect').addEventListener('change',e=>setThinkingLevel(e.target.value));
     $('#imageSizeSelect').addEventListener('change',e=>{state.settings.imageSize=e.target.value;saveSettings();});
+    $('#imageAspectRatioSelect').addEventListener('change',e=>{state.settings.imageAspectRatio=e.target.value;saveSettings();});
+    $('#ttsModelSelect').addEventListener('change',e=>{state.settings.ttsModel=e.target.value;saveSettings();});
     $('#ttsVoiceSelect').addEventListener('change',e=>{state.settings.ttsVoice=e.target.value;saveSettings();});
     $('#deleteLocalData').addEventListener('click',clearAllChats); $('#clearHistory').addEventListener('click',clearAllChats);
     $('#themeToggle').addEventListener('click',()=>{state.settings.theme=state.settings.theme==='dark'?'light':'dark';applyTheme();saveSettings();});
